@@ -8,7 +8,8 @@ const express = require('express');
 const pool = require('../db/pool');
 const { requireAuth } = require('../middlewares/auth');
 const { uploadBookingDocs, removeUploadedFiles, getUploadedFileName } = require('../middlewares/upload');
-const { validateBookingData } = require('../utils/validators');
+const { validateBookingData, validatePassport, validateBirthDate, validatePassportExpiry } = require('../utils/validators');
+const { calculateBookingPrice } = require('../utils/priceCalculator');
 // Единая обработка фильтров для каталога и панели менеджера (см. utils/tourFilters.js)
 const { parseFilters, buildConditions } = require('../utils/tourFilters');
 
@@ -146,22 +147,19 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-// POST /tours/:id/book — самостоятельная заявка авторизованного клиента.
-// Форма страницы тура отправляет анкету туриста и файлы в multipart/form-data.
-// middleware uploadBookingDocs обрабатывает файлы и перекладывает их в req.files,
-// а текстовые поля — в req.body. Затем хендлер валидирует паспортные данные.
+// POST /tours/:id/book — самостоятельная заявка авторизованного клиента (групповая).
 router.post('/:id/book', requireAuth, uploadBookingDocs, async (req, res, next) => {
+  let client = null;
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
-      // Файлы уже приняты multer — на диске они не нужны, раз заявки не будет.
       removeUploadedFiles(req);
       return next();
     }
 
     // Бронировать можно только активный тур: скрытый/несуществующий → 404.
     const tourResult = await pool.query(
-      'SELECT id, title FROM tours WHERE id = $1 AND is_active = TRUE',
+      'SELECT * FROM tours WHERE id = $1 AND is_active = TRUE',
       [id]
     );
     const tour = tourResult.rows[0];
@@ -170,7 +168,7 @@ router.post('/:id/book', requireAuth, uploadBookingDocs, async (req, res, next) 
       return next();
     }
 
-    // 1. Валидация анкеты. Для клиента подставляем данные из профиля как fallback.
+    // ── 1. Валидация основной анкеты ──
     const validation = validateBookingData(req.body, {
       defaultName: req.user.full_name,
       defaultPhone: req.user.phone,
@@ -182,26 +180,108 @@ router.post('/:id/book', requireAuth, uploadBookingDocs, async (req, res, next) 
       return res.redirect(`/tours/${id}`);
     }
 
-    // 2. Сохраняем имена загруженных файлов (или null, если не прикрепляли).
+    // ── 2. Количество туристов ──
+    const touristsCount = Math.max(1, Math.min(10, parseInt(req.body.tourists_count, 10) || 1));
+
+    // ── 3. Валидация дополнительных туристов ──
+    let extraTourists = [];
+    if (touristsCount > 1) {
+      const extraNames = [].concat(req.body.extra_full_name || []);
+      const extraBirthDates = [].concat(req.body.extra_birth_date || []);
+      const extraPassports = [].concat(req.body.extra_passport_series_number || []);
+      const extraExpiries = [].concat(req.body.extra_passport_expires_at || []);
+
+      if (extraNames.length !== touristsCount - 1) {
+        removeUploadedFiles(req);
+        req.flash('error', `Количество дополнительных туристов (${extraNames.length}) не совпадает с выбранным числом (${touristsCount - 1}).`);
+        return res.redirect(`/tours/${id}`);
+      }
+
+      for (let i = 0; i < extraNames.length; i++) {
+        const fullName = String(extraNames[i] || '').trim().slice(0, 150);
+        if (!fullName) {
+          removeUploadedFiles(req);
+          req.flash('error', `Заполните ФИО дополнительного туриста №${i + 2}.`);
+          return res.redirect(`/tours/${id}`);
+        }
+        const birthDate = validateBirthDate(String(extraBirthDates[i] || '').trim());
+        if (!birthDate) {
+          removeUploadedFiles(req);
+          req.flash('error', `Дополнительный турист №${i + 2}: укажите корректную дату рождения.`);
+          return res.redirect(`/tours/${id}`);
+        }
+        const passport = validatePassport(String(extraPassports[i] || ''));
+        if (!passport) {
+          removeUploadedFiles(req);
+          req.flash('error', `Дополнительный турист №${i + 2}: серия и номер паспорта — ровно 10 цифр.`);
+          return res.redirect(`/tours/${id}`);
+        }
+        const expiry = validatePassportExpiry(String(extraExpiries[i] || '').trim());
+        if (!expiry) {
+          removeUploadedFiles(req);
+          req.flash('error', `Дополнительный турист №${i + 2}: укажите корректный срок действия паспорта.`);
+          return res.redirect(`/tours/${id}`);
+        }
+
+        const scanFile = getUploadedFileName(req, `extra_passport_scan_${i}`);
+        extraTourists.push({
+          full_name: fullName,
+          birth_date: birthDate,
+          passport_series_number: passport,
+          passport_expires_at: expiry,
+          passport_scan: scanFile,
+        });
+      }
+    }
+
+    // ── 4. Расчёт итоговой цены ──
+    const price = calculateBookingPrice(tour, touristsCount);
+
+    // ── 5. Сохранение файлов основного туриста ──
     const client_photo = getUploadedFileName(req, 'client_photo');
     const passport_scan = getUploadedFileName(req, 'passport_scan');
 
     const v = validation.values;
 
-    await pool.query(
+    // ── 6. Транзакция ──
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    const bookingResult = await client.query(
       `INSERT INTO bookings (tour_id, user_id, client_name, client_phone,
        birth_date, passport_series_number, passport_issued_by, passport_expires_at,
-       client_photo, passport_scan, comment, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'new')`,
+       client_photo, passport_scan, comment, status, tourists_count, final_total_price)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13)
+       RETURNING id`,
       [id, req.user.id, v.client_name, v.client_phone, v.birth_date,
        v.passport_series_number, v.passport_issued_by, v.passport_expires_at,
-       client_photo, passport_scan, v.comment]
+       client_photo, passport_scan, v.comment, touristsCount, price.finalTotalPrice]
     );
 
-    req.flash('success', `Заявка на тур «${tour.title}» создана. Менеджер свяжется с вами для подтверждения.`);
+    const bookingId = bookingResult.rows[0].id;
+
+    // Вставляем дополнительных туристов
+    for (const person of extraTourists) {
+      await client.query(
+        `INSERT INTO booking_tourists (booking_id, full_name, birth_date,
+         passport_series_number, passport_expires_at, passport_scan)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [bookingId, person.full_name, person.birth_date,
+         person.passport_series_number, person.passport_expires_at, person.passport_scan]
+      );
+    }
+
+    await client.query('COMMIT');
+    client.release();
+    client = null;
+
+    req.flash('success', `Заявка на тур «${tour.title}» для ${touristsCount} чел. создана. Итого: ${price.finalTotalPrice.toLocaleString('ru-RU')} ₽. Менеджер свяжется с вами.`);
     res.redirect('/profile');
   } catch (err) {
-    // На случай ошибки сохранения: подчищаем файлы
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (_) { /* */ }
+      client.release();
+    }
     removeUploadedFiles(req);
     next(err);
   }

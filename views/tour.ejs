@@ -52,6 +52,18 @@
     return '/images/' + img;
   }
 
+  // Склонение: 1 человек, 2 человека, 5 человек
+  function countPlural(n, forms) {
+    var abs = Math.abs(n) % 100, last = abs % 10;
+    if (abs > 10 && abs < 20) return forms[2];
+    if (last > 1 && last < 5) return forms[1];
+    if (last === 1) return forms[0];
+    return forms[2];
+  }
+
+  // Экранирование HTML
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
   var imgSrc = imgPath(tour.image);
 %>
 
@@ -143,7 +155,7 @@
             <% } %>
             <% if (tour.arrival_at) { %>
               <div class="package-list__row">
-                <dt class="package-list__label">Прилёт</dt>
+                <dt class="package-list__label">Обратно</dt>
                 <dd class="package-list__value"><%= fmtDateTime(tour.arrival_at) %></dd>
               </div>
             <% } %>
@@ -256,6 +268,35 @@
           <span class="package-card__price"><%= price(tour.transfer_price) %> ₽</span>
         </footer>
       </section>
+
+      <!-- Блок «Медицинская страховка» -->
+      <section class="package-card">
+        <header class="package-card__header">
+          <span class="package-card__icon package-card__icon--insurance">🛡️</span>
+          <div>
+            <h3 class="package-card__title">Медицинская страховка</h3>
+            <p class="package-card__subtitle">Фиксированная стоимость на человека</p>
+          </div>
+        </header>
+
+        <div class="package-card__body">
+          <dl class="package-list">
+            <div class="package-list__row">
+              <dt class="package-list__label">Покрытие</dt>
+              <dd class="package-list__value">Стандартное медицинское</dd>
+            </div>
+            <div class="package-list__row">
+              <dt class="package-list__label">Период</dt>
+              <dd class="package-list__value">На весь срок тура</dd>
+            </div>
+          </dl>
+        </div>
+
+        <footer class="package-card__footer">
+          <span class="package-card__price-label">Страховка</span>
+          <span class="package-card__price">5 000 ₽</span>
+        </footer>
+      </section>
     </div>
 
     <!-- ═══ 3. Итоговая стоимость ═══ -->
@@ -263,7 +304,7 @@
       <div>
         <p class="total-block__label">Итого за пакет на одного человека</p>
         <p class="total-block__sum"><%= price(tour.total_price) %> ₽</p>
-        <p class="total-block__hint">Никаких скрытых доплат: рейс, отель и трансфер уже включены.</p>
+        <p class="total-block__hint">Рейс, отель, трансфер и медстраховка уже включены.</p>
       </div>
 
       <div class="total-block__calc">
@@ -272,6 +313,8 @@
         <div class="total-chip"><small>Отель</small><%= price(tour.hotel_price) %> ₽</div>
         <span class="total-block__op">+</span>
         <div class="total-chip"><small>Трансфер</small><%= price(tour.transfer_price) %> ₽</div>
+        <span class="total-block__op">+</span>
+        <div class="total-chip"><small>Страховка</small>5 000 ₽</div>
         <div class="total-block__equals"><span>=</span>итог</div>
         <div class="total-chip" style="background:rgba(255,255,255,0.28); font-weight:800;">
           <%= price(tour.total_price) %> ₽
@@ -309,7 +352,24 @@
           <% // CSRF-токен в query (form enctype="multipart/form-data" блокирует req.body — csrf читает из query) %>
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
 
-          <h3 style="margin: 0 0 12px;">Анкета туриста</h3>
+          <h3 style="margin: 0 0 12px;">Бронирование для группы</h3>
+
+          <div class="form__group">
+            <label class="form__label" for="tourists-count">Количество туристов <span style="color:var(--clr-danger);">*</span></label>
+            <div class="tourists-counter" style="display:flex;align-items:center;gap:8px;">
+              <button type="button" class="btn btn--sm btn--secondary tourists-dec" data-target="tourists-count" aria-label="Уменьшить">−</button>
+              <input class="form__input" type="number" name="tourists_count" id="tourists-count"
+                     min="1" max="10" value="1" required
+                     style="width:70px;text-align:center;"
+                     data-flight-price="<%= tour.flight_price %>"
+                     data-hotel-price="<%= tour.hotel_price %>"
+                     data-transfer-price="<%= tour.transfer_price %>">
+              <button type="button" class="btn btn--sm btn--secondary tourists-inc" data-target="tourists-count" aria-label="Увеличить">+</button>
+              <span class="form__hint" style="margin:0;">от 1 до 10 человек</span>
+            </div>
+          </div>
+
+          <h3 style="margin: 20px 0 12px; border-top:1px solid var(--clr-border); padding-top:16px;">Турист №1 (Основной заказчик)</h3>
 
           <div class="form__group">
             <label class="form__label" for="client_name">ФИО туриста <span style="color:var(--clr-danger);">*</span></label>
@@ -367,6 +427,39 @@
               maxlength="1000"
               placeholder="Пожелания к туру: номер для некурящих, детский кроватка, трансфер к раннему рейсу…"
             ></textarea>
+          </div>
+
+          <!-- ═══ Дополнительные туристы ═══ -->
+          <div id="extra-tourists-container"></div>
+
+          <!-- ═══ Блок расчёта стоимости ═══ -->
+          <div class="group-price-block" id="group-price-block"
+               data-flight-price="<%= tour.flight_price %>"
+               data-hotel-price="<%= tour.hotel_price %>"
+               data-transfer-price="<%= tour.transfer_price %>">
+            <h4 style="margin:0 0 10px;">Расчёт стоимости</h4>
+            <div class="group-price-rows">
+              <div class="group-price-row">
+                <span class="group-price-row__label">✈ Перелёт (<span data-price="count">1</span> <span data-price="count-word">чел.</span>)</span>
+                <span class="group-price-row__value" data-price="flights">—</span>
+              </div>
+              <div class="group-price-row">
+                <span class="group-price-row__label">🏨 Проживание (<span data-price="rooms">1</span> <span data-price="rooms-word">ном.</span>)</span>
+                <span class="group-price-row__value" data-price="hotel">—</span>
+              </div>
+              <div class="group-price-row">
+                <span class="group-price-row__label">🚐 Трансфер (на группу)</span>
+                <span class="group-price-row__value" data-price="transfer">—</span>
+              </div>
+              <div class="group-price-row">
+                <span class="group-price-row__label">🛡 Медстраховка (<span data-price="count2">1</span> × 5 000 ₽)</span>
+                <span class="group-price-row__value" data-price="insurance">—</span>
+              </div>
+              <div class="group-price-total">
+                <span>Итого к оплате:</span>
+                <strong data-price="total">—</strong>
+              </div>
+            </div>
           </div>
 
           <div class="booking-form__actions">

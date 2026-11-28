@@ -43,6 +43,11 @@ const FIELD_DIRS = {
   passport_scan: 'passports',
 };
 
+// Генерируем допустимые имена полей для дополнительных туристов (до 9 шт.)
+for (let i = 0; i < 9; i++) {
+  FIELD_DIRS[`extra_passport_scan_${i}`] = 'passports';
+}
+
 // Разрешённые MIME-типы и расширение, которое даём файлу. Ключ — то, что
 // браузер заявил в multipart, расширение — единственный источник для имени.
 const ALLOWED_MIME_EXT = new Map([
@@ -170,7 +175,7 @@ function describeUploadError(err) {
         return `Поле «${err.field || 'неизвестное'}» не предназначено для загрузки документов.`;
       case 'LIMIT_FILE_COUNT':
       case 'LIMIT_PART_COUNT':
-        return `Можно прикрепить не больше двух файлов: фотографию туриста и скан паспорта (каждый до ${maxMb} МБ).`;
+        return `Можно прикрепить не больше файлов: фотографию туриста, скан паспорта и сканы паспортов до 9 дополнительных туристов (каждый до ${maxMb} МБ).`;
       default:
         return `Не удалось загрузить файл «${fileName}». Попробуйте ещё раз.`;
     }
@@ -181,10 +186,17 @@ function describeUploadError(err) {
 }
 
 // ─── Готовый middleware для маршрутов бронирования ──────────────────────────
-const uploadBookingDocsBase = upload.fields([
+// Поля для upload.fields(): основной турист + до 9 дополнительных
+const uploadFieldsConfig = [
   { name: 'client_photo', maxCount: 1 },
   { name: 'passport_scan', maxCount: 1 },
-]);
+];
+
+for (let i = 0; i < 9; i++) {
+  uploadFieldsConfig.push({ name: `extra_passport_scan_${i}`, maxCount: 1 });
+}
+
+const uploadBookingDocsBase = upload.fields(uploadFieldsConfig);
 
 // Обёртка: любая ошибка загрузки превращается в flash + редирект обратно,
 // сервер отвечает 302 вместо 500. Если запрос не multipart (например, форма

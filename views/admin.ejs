@@ -111,19 +111,19 @@
                   <small class="form__hint">нельзя выбрать дату в прошлом</small>
                 </div>
                 <div class="form__group">
-                  <label class="form__label" for="tb-flight-duration-minutes">Время в пути, минут</label>
-                  <input class="form__input" type="number" id="tb-flight-duration-minutes" name="flight_duration_minutes" min="1" step="1" placeholder="160" required>
-                  <small class="form__hint">в пути: <strong id="tb-duration-readable">—</strong></small>
+                  <label class="form__label" for="tb-flight-duration-hours">Время полёта, часов</label>
+                  <input class="form__input" type="number" id="tb-flight-duration-hours" name="flight_duration_hours" min="0.5" step="0.5" placeholder="Например: 3 или 3.5" required>
+                  <small class="form__hint">время в пути в часах (дробное: 3.5 = 3 ч 30 мин)</small>
                 </div>
                 <div class="form__group">
-                  <label class="form__label" for="tb-arrival-at">Дата прилёта (авторасчёт)</label>
+                  <label class="form__label" for="tb-arrival-at">Дата и время возвращения (авторасчёт)</label>
                   <input class="form__input" type="datetime-local" id="tb-arrival-at" name="arrival_at" readonly tabindex="-1" aria-readonly="true">
-                  <small class="form__hint">вычисляется сервером: вылет + время в пути</small>
+                  <small class="form__hint">рассчитывается автоматически: вылет + кол-во ночей</small>
                 </div>
                 <div class="form__group">
                   <label class="form__label" for="tb-flight-duration">Время в пути (строка)</label>
                   <input class="form__input" type="text" id="tb-flight-duration" name="flight_duration" readonly tabindex="-1" aria-readonly="true">
-                  <small class="form__hint">заполняется автоматически из минут</small>
+                  <small class="form__hint">заполняется автоматически из часов</small>
                 </div>
                 <div class="form__group">
                   <label class="form__label" for="tb-flight-class">Класс полёта</label>
@@ -194,6 +194,10 @@
                 <span class="tour-form__total-value" id="tour-total-preview">0</span>
                 <span class="tour-form__total-currency">₽</span>
               </div>
+              <p style="margin:10px 0 0;font-size:0.85rem;color:var(--clr-muted);display:flex;align-items:center;gap:6px;">
+                <span style="display:inline-block;padding:2px 8px;border-radius:4px;background:var(--clr-primary-light);color:var(--clr-primary);font-weight:600;font-size:0.8rem;">Фиксированно</span>
+                Медицинская страховка: 5 000 ₽ / чел. — включена в итоговую стоимость автоматически
+              </p>
             </fieldset>
 
             <!-- Кнопки -->
@@ -295,6 +299,8 @@
               <th>Тур</th>
               <th>Клиент</th>
               <th>Телефон</th>
+              <th>Кол-во</th>
+              <th>Сумма</th>
               <th>Статус</th>
               <th>Дата</th>
               <th>Изменить статус</th>
@@ -308,6 +314,8 @@
               <td><%= b.tour_title || '—' %></td>
               <td><strong><%= b.client_name || '—' %></strong></td>
               <td class="num"><%= b.client_phone || '—' %></td>
+              <td><%= b.tourists_count || 1 %> чел.</td>
+              <td class="num"><%= b.total_price != null ? price(b.total_price) + ' ₽' : '—' %></td>
               <td><span class="<%= st.cls %>"><%= st.label %></span></td>
               <td><%= fmt(b.created_at) %></td>
               <td>

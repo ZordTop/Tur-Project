@@ -163,6 +163,9 @@
 
             <div class="crm-card__badges">
               <span class="badge <%= st.cls %>"><%= st.label %></span>
+              <% if (client.tourists_count && client.tourists_count > 1) { %>
+                <span class="badge badge--muted"><%= client.tourists_count %> чел.</span>
+              <% } %>
               <% if (hasPassport) { %>
                 <span class="badge badge--docs-ok">✓ Паспорт прикреплён</span>
               <% } else { %>

@@ -95,10 +95,17 @@
 
                 <div class="booking-card__aside">
                   <span class="badge <%= st.cls %>"><%= st.label %></span>
+                  <% if (b.tourists_count && b.tourists_count > 1) { %>
+                    <span class="badge badge--muted"><%= b.tourists_count %> чел.</span>
+                  <% } %>
                   <% if (b.total_price != null) { %>
                     <span class="booking-card__price">
                       <%= price(b.total_price) %> ₽
-                      <small>за человека</small>
+                      <% if (b.tourists_count && b.tourists_count > 1) { %>
+                        <small>за группу</small>
+                      <% } else { %>
+                        <small>за человека</small>
+                      <% } %>
                     </span>
                   <% } %>
                 </div>

@@ -44,6 +44,8 @@
   var st = c ? (statusMap[c.status] || { label: c.status || '—', cls: 'badge--muted' }) : null;
   var hasPassportScan = !!(c && c.passport_scan && String(c.passport_scan).trim());
   var bookingId = c ? (c.booking_id != null ? c.booking_id : c.id) : null;
+  var extraTourists = (typeof extraTourists !== 'undefined' && extraTourists) ? extraTourists : [];
+  var touristsCount = c ? (c.tourists_count || 1) : 1;
   var source = '—';
   if (c) {
     if (c.user_id) source = 'Клиент оформил сам на сайте';
@@ -74,6 +76,9 @@
         </div>
         <div class="crm-card__badges">
           <span class="badge <%= st.cls %>"><%= st.label %></span>
+          <% if (touristsCount > 1) { %>
+            <span class="badge badge--muted"><%= touristsCount %> чел.</span>
+          <% } %>
           <% if (hasPassportScan) { %>
             <span class="badge badge--docs-ok">✓ Паспорт прикреплён</span>
           <% } else { %>
@@ -158,6 +163,53 @@
             </form>
           <% } else { %>
             <p class="crm-cancelled-note">Бронирование отменено — действия недоступны.</p>
+          <% } %>
+
+          <!-- ═══ Дополнительные туристы в заявке ═══ -->
+          <% if (extraTourists.length > 0) { %>
+            <div class="crm-panel" style="margin-top:16px;">
+              <h3 class="crm-panel__title">Дополнительные туристы в заявке (<%= extraTourists.length %>)</h3>
+              <% extraTourists.forEach(function (person, idx) { %>
+                <div style="border:1px solid var(--clr-border);border-radius:8px;padding:12px;margin-top:12px;">
+                  <h4 style="margin:0 0 8px;font-size:0.95rem;">Турист №<%= idx + 2 %>: <%= person.full_name %></h4>
+                  <dl class="crm-dl">
+                    <div class="crm-dl__row">
+                      <dt>Дата рождения</dt>
+                      <dd><%= fmtDate(person.birth_date) %></dd>
+                    </div>
+                    <div class="crm-dl__row">
+                      <dt>Серия и номер паспорта</dt>
+                      <dd>
+                        <span style="font-family:monospace;font-weight:600;"><%= person.passport_series_number || '—' %></span>
+                        <% if (person.passport_series_number) { %>
+                          <button class="btn btn--sm btn--secondary crm-copy" type="button"
+                                  data-copy="<%= person.passport_series_number %>" style="margin-left:6px;">Скопировать</button>
+                        <% } %>
+                      </dd>
+                    </div>
+                    <div class="crm-dl__row">
+                      <dt>Срок действия</dt>
+                      <dd><%= fmtDate(person.passport_expires_at) %></dd>
+                    </div>
+                    <% if (person.passport_scan) { %>
+                      <div class="crm-dl__row">
+                        <dt>Скан паспорта</dt>
+                        <dd>
+                          <a href="/clients/files/passports/<%= encodeURIComponent(person.passport_scan) %>"
+                             target="_blank" rel="noopener">
+                            <img src="/clients/files/passports/<%= encodeURIComponent(person.passport_scan) %>"
+                                 alt="Скан: <%= person.full_name %>"
+                                 style="max-width:200px;max-height:150px;border-radius:4px;border:1px solid var(--clr-border);cursor:pointer;"
+                                 onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+                            <span style="display:none;color:var(--clr-primary);">Открыть скан</span>
+                          </a>
+                        </dd>
+                      </div>
+                    <% } %>
+                  </dl>
+                </div>
+              <% }); %>
+            </div>
           <% } %>
         </div>
 

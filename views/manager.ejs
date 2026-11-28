@@ -206,19 +206,22 @@
 
                   <td class="term-num"><%= price(t.total_price) %> ₽</td>
 
-                  <td>
-                    <button
-                      type="button"
-                      class="btn btn--term btn--term-dark"
-                      data-book-client
-                      data-tour-id="<%= t.id %>"
-                      data-tour-title="<%= t.title %>"
-                      data-route="<%= routeOf(t) %>"
-                      data-date="<%= t.departure_at ? fmt(t.departure_at) : 'дата не указана' %>"
-                      data-hotel="<%= hotelOf(t) %>"
-                      data-price="<%= price(t.total_price) %>"
-                    >Оформить клиента</button>
-                  </td>
+                   <td>
+                     <button
+                       type="button"
+                       class="btn btn--term btn--term-dark"
+                       data-book-client
+                       data-tour-id="<%= t.id %>"
+                       data-tour-title="<%= t.title %>"
+                       data-route="<%= routeOf(t) %>"
+                       data-date="<%= t.departure_at ? fmt(t.departure_at) : 'дата не указана' %>"
+                       data-hotel="<%= hotelOf(t) %>"
+                       data-price="<%= price(t.total_price) %>"
+                       data-flight-price="<%= t.flight_price %>"
+                       data-hotel-price="<%= t.hotel_price %>"
+                       data-transfer-price="<%= t.transfer_price %>"
+                     >Оформить клиента</button>
+                   </td>
                 </tr>
               <% }); %>
             </tbody>
@@ -268,7 +271,12 @@
                     <% } %>
                   </td>
                   <td class="term-mono"><%= fmtDateTime(b.created_at) %></td>
-                  <td class="term-num"><%= price(sum) %> ₽</td>
+                  <td class="term-num">
+                    <%= price(sum) %> ₽
+                    <% if (b.tourists_count && b.tourists_count > 1) { %>
+                      <div class="term-sub"><%= b.tourists_count %> чел.</div>
+                    <% } %>
+                  </td>
                   <td><span class="term-badge <%= st.cls %>"><%= st.label %></span></td>
                 </tr>
               <% }); %>
@@ -316,10 +324,25 @@
           <span class="bp-summary__v" data-bp="hotel">—</span>
         </div>
         <div class="bp-summary__total">
-          <span class="bp-summary__k">Итого, ₽</span>
+          <span class="bp-summary__k">Цена за 1 чел., ₽</span>
           <span class="bp-summary__sum" data-bp="price">—</span>
         </div>
       </div>
+
+      <!-- Количество туристов -->
+      <div class="form__group">
+        <label class="form__label" for="bp-tourists-count">Количество туристов <span style="color:var(--clr-danger);">*</span></label>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" class="btn btn--sm btn--secondary tourists-dec" data-target="bp-tourists-count" aria-label="Уменьшить">−</button>
+          <input class="form__input" type="number" name="tourists_count" id="bp-tourists-count"
+                 min="1" max="10" value="1" required
+                 style="width:70px;text-align:center;">
+          <button type="button" class="btn btn--sm btn--secondary tourists-inc" data-target="bp-tourists-count" aria-label="Увеличить">+</button>
+          <span class="bp-hint">от 1 до 10</span>
+        </div>
+      </div>
+
+      <h3 style="margin: 16px 0 12px; font-size:0.95rem; border-top:1px solid var(--clr-border); padding-top:12px;">Турист №1 (Основной заказчик)</h3>
 
       <div class="form__group">
         <label class="form__label" for="bp-client_name">ФИО клиента <span style="color:var(--clr-danger);">*</span></label>
@@ -385,6 +408,37 @@
       <div class="form__group">
         <label class="form__label" for="bp-comment">Заметка менеджера</label>
         <textarea class="form__input form__textarea" id="bp-comment" name="comment" rows="4" maxlength="1000" placeholder="Пожелания клиента, номер брони у оператора, оплата…"></textarea>
+      </div>
+
+      <!-- ═══ Дополнительные туристы ═══ -->
+      <div id="bp-extra-tourists-container"></div>
+
+      <!-- ═══ Блок расчёта стоимости ═══ -->
+      <div class="group-price-block" id="bp-group-price-block"
+           data-flight-price="" data-hotel-price="" data-transfer-price="">
+        <h4 style="margin:0 0 10px;">Расчёт стоимости</h4>
+        <div class="group-price-rows">
+          <div class="group-price-row">
+            <span class="group-price-row__label">✈ Перелёт (<span data-price="count">1</span> <span data-price="count-word">чел.</span>)</span>
+            <span class="group-price-row__value" data-price="flights">—</span>
+          </div>
+          <div class="group-price-row">
+            <span class="group-price-row__label">🏨 Проживание (<span data-price="rooms">1</span> <span data-price="rooms-word">ном.</span>)</span>
+            <span class="group-price-row__value" data-price="hotel">—</span>
+          </div>
+          <div class="group-price-row">
+            <span class="group-price-row__label">🚐 Трансфер (на группу)</span>
+            <span class="group-price-row__value" data-price="transfer">—</span>
+          </div>
+          <div class="group-price-row">
+            <span class="group-price-row__label">🛡 Медстраховка (<span data-price="count2">1</span> × 5 000 ₽)</span>
+            <span class="group-price-row__value" data-price="insurance">—</span>
+          </div>
+          <div class="group-price-total">
+            <span>Итого к оплате:</span>
+            <strong data-price="total">—</strong>
+          </div>
+        </div>
       </div>
 
       <div class="bp-submit">

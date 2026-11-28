@@ -41,6 +41,9 @@
   --font: "Inter", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
   --transition: 0.2s ease;
+
+  /* Системная схема */
+  color-scheme: light;
 }
 
 /* ===== 0.1. Тёмная тема ===== */
@@ -68,6 +71,9 @@
   --shadow: 0 4px 18px rgba(0,0,0,0.25);
   --shadow-lg: 0 10px 36px rgba(0,0,0,0.35);
   --shadow-xl: 0 16px 48px rgba(0,0,0,0.4);
+
+  /* Системная схема */
+  color-scheme: dark;
 }
 
 /* ===== 1. Сброс и база ===== */
@@ -705,6 +711,7 @@ p { margin: 0 0 12px; }
   border-radius: var(--radius);
   font: inherit;
   font-size: 0.95rem;
+  color: var(--clr-text);
   transition: border-color var(--transition), box-shadow var(--transition);
   outline: none;
   background: var(--clr-surface);
@@ -712,6 +719,10 @@ p { margin: 0 0 12px; }
 .form__input:focus {
   border-color: var(--clr-primary);
   box-shadow: 0 0 0 3px rgba(37,99,235,0.12);
+}
+.form__input::placeholder {
+  color: var(--clr-muted);
+  opacity: 1;
 }
 
 .form__actions {
@@ -1653,6 +1664,7 @@ tbody tr:hover {
 .package-card__icon--flight { background: var(--clr-primary-light); }
 .package-card__icon--hotel { background: #fef3c7; }
 .package-card__icon--transfer { background: #f0fdf4; }
+.package-card__icon--insurance { background: #fce7f3; }
 
 .package-card__title {
   margin: 0;
@@ -3583,6 +3595,7 @@ body.role-admin .header {
 
 [data-theme="dark"] .package-card__icon--hotel { background: #451a03; }
 [data-theme="dark"] .package-card__icon--transfer { background: #052e16; }
+[data-theme="dark"] .package-card__icon--insurance { background: #500724; }
 
 [data-theme="dark"] .crm-copy.is-copied {
   background: #052e16;
@@ -3701,3 +3714,179 @@ body.role-admin .header {
 
 /* Legal-документы */
 [data-theme="dark"] .legal-doc { background: var(--clr-surface); }
+
+/* ===== 32. Поля ввода в тёмной теме ===== */
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  color: #f1f5f9;
+  background-color: #1e293b;
+  border-color: #334155;
+}
+
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] input[type="datetime-local"],
+[data-theme="dark"] input[type="number"],
+[data-theme="dark"] input[type="email"],
+[data-theme="dark"] input[type="password"],
+[data-theme="dark"] input[type="tel"],
+[data-theme="dark"] input[type="text"],
+[data-theme="dark"] input[type="file"] {
+  color: #f1f5f9;
+  background-color: #1e293b;
+}
+
+/* Цвет иконки календаря в datetime/local input */
+[data-theme="dark"] input::-webkit-calendar-picker-indicator {
+  filter: invert(0.85);
+}
+
+/* Плейсхолдеры */
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+
+/* Опции select — нативный dropdown в Chromium/Firefox на Windows */
+[data-theme="dark"] select option {
+  color: #f1f5f9;
+  background: #1e293b;
+}
+
+/* Readonly-поля (авто расчёт arrival_at и т.п.) */
+[data-theme="dark"] input[readonly] {
+  color: #94a3b8;
+  background-color: #0f172a;
+}
+
+/* Disabled-поля */
+[data-theme="dark"] input:disabled,
+[data-theme="dark"] select:disabled,
+[data-theme="dark"] textarea:disabled {
+  color: #64748b;
+  background-color: #0f172a;
+}
+
+/* ═══ Групповое бронирование: счётчик туристов ═══ */
+.tourists-counter {
+  align-items: center;
+  gap: 8px;
+}
+
+.tourists-counter .form__input {
+  width: 70px;
+  text-align: center;
+}
+
+/* ═══ Групповое бронирование: блок расчёта стоимости ═══ */
+.group-price-block {
+  background: var(--clr-primary-light);
+  border: 1px solid var(--clr-primary);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 20px 0;
+}
+
+.group-price-block h4 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.group-price-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.group-price-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.group-price-row__label {
+  color: var(--clr-text);
+  flex: 1;
+}
+
+.group-price-row__value {
+  font-weight: 600;
+  color: var(--clr-text);
+  white-space: nowrap;
+  margin-left: 12px;
+}
+
+.group-price-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 2px solid var(--clr-primary);
+  font-size: 1.05rem;
+}
+
+.group-price-total strong {
+  font-size: 1.15rem;
+  color: var(--clr-primary);
+}
+
+/* ═══ Групповое бронирование: карточка доп. туриста ═══ */
+.extra-tourist-card {
+  border: 1px solid var(--clr-border);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  position: relative;
+  background: var(--clr-bg-subtle);
+}
+
+.extra-tourist-card h4 {
+  margin: 0 0 12px;
+  font-size: 0.95rem;
+}
+
+.extra-tourist-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+/* ═══ CRM-досье: дополнительные туристы ═══ */
+.crm-panel .crm-dl__row span.crm-copy {
+  margin-left: 6px;
+}
+
+/* ═══ Адаптивность ═══ */
+@media (max-width: 640px) {
+  .group-price-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .group-price-row__value {
+    margin-left: 0;
+    font-weight: 700;
+  }
+
+  .group-price-total {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .group-price-total strong {
+    font-size: 1.25rem;
+  }
+}

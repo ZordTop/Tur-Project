@@ -157,9 +157,10 @@ router.get('/', async (req, res, next) => {
       `SELECT b.id, b.tour_id, b.user_id, b.manager_id,
               b.client_name, b.client_phone, b.birth_date,
               b.client_photo, b.passport_scan,
-              b.comment, b.status, b.created_at,
+              b.tourists_count, b.comment, b.status, b.created_at,
               t.title, t.destination_country, t.destination_city,
-              t.departure_at, t.total_price, t.hotel_stars, t.nights,
+              t.departure_at, COALESCE(b.final_total_price, t.total_price) AS total_price,
+              t.hotel_stars, t.nights,
               t.transfer_type, t.is_active AS tour_is_active,
               u.full_name AS manager_name
        FROM bookings b
@@ -197,6 +198,7 @@ router.get('/:id', async (req, res, next) => {
     // остаётся последнее значение — без алиаса потеряли бы id заявки.
     const result = await pool.query(
       `SELECT b.*, t.*, b.id AS booking_id,
+              COALESCE(b.final_total_price, t.total_price) AS total_price,
               u.full_name AS manager_name, u.email AS manager_email
        FROM bookings b
        JOIN tours t ON b.tour_id = t.id
@@ -210,9 +212,16 @@ router.get('/:id', async (req, res, next) => {
       return next();
     }
 
+    // Загружаем дополнительных туристов
+    const extraResult = await pool.query(
+      'SELECT * FROM booking_tourists WHERE booking_id = $1 ORDER BY id ASC',
+      [id]
+    );
+
     res.render('client-detail', {
       title: `Досье туриста — ${client.client_name}`,
       client,
+      extraTourists: extraResult.rows,
       statusLabels: BOOKING_STATUS_LABELS,
     });
   } catch (err) {

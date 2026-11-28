@@ -28,9 +28,10 @@ router.get('/', requireAuth, async (req, res, next) => {
   try {
     const result = await pool.query(
       `SELECT b.id, b.tour_id, b.status, b.comment, b.created_at,
-              b.client_name, b.client_phone,
+              b.client_name, b.client_phone, b.tourists_count,
               t.title AS tour_title, t.destination_country, t.destination_city,
-              t.departure_at, t.total_price, t.is_active AS tour_is_active
+              t.departure_at, COALESCE(b.final_total_price, t.total_price) AS total_price,
+              t.is_active AS tour_is_active
        FROM bookings b
        LEFT JOIN tours t ON t.id = b.tour_id
        WHERE b.user_id = $1

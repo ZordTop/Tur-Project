@@ -138,7 +138,9 @@ const initSQL = `
     ADD COLUMN IF NOT EXISTS passport_series_number VARCHAR(20),
     ADD COLUMN IF NOT EXISTS passport_issued_by     VARCHAR(255),
     ADD COLUMN IF NOT EXISTS passport_expires_at    DATE,
-    ADD COLUMN IF NOT EXISTS passport_scan          VARCHAR(255);
+    ADD COLUMN IF NOT EXISTS passport_scan          VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS tourists_count         INTEGER NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS final_total_price      INTEGER;
 
   -- Выравниваем длину серии/номера паспорта: в CREATE TABLE — VARCHAR(20),
   -- в первых миграциях было VARCHAR(50). Меняем тип только если в данных нет
@@ -157,6 +159,22 @@ const initSQL = `
     END IF;
   END $$;
 
+
+  -- ─── booking_tourists: дополнительные участники группового бронирования ───
+  -- Каждая запись привязана к заявке через booking_id (FK → bookings, CASCADE).
+  -- Позволяет хранить паспортные данные всех членов группы, а не только заказчика.
+  CREATE TABLE IF NOT EXISTS booking_tourists (
+    id                  SERIAL PRIMARY KEY,
+    booking_id          INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    full_name           VARCHAR(150) NOT NULL,
+    birth_date          DATE NOT NULL,
+    passport_series_number VARCHAR(20) NOT NULL,
+    passport_expires_at DATE NOT NULL,
+    passport_scan       VARCHAR(255),
+    created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_booking_tourists_booking_id ON booking_tourists(booking_id);
 
   -- ─── Индексы: почему поиск становится быстрее ───
   -- Без индекса база перечитывает ВСЕ строки таблицы подряд, пока найдёт

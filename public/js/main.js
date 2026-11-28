@@ -758,4 +758,240 @@ document.addEventListener('DOMContentLoaded', () => {
     setMinNow();
     updateTotal();
   })();
+
+  // ── 15. Групповое бронирование: живой калькулятор + доп. туристы ──
+  (function groupBooking() {
+    const INSURANCE_PRICE = 5000;
+    const MAX_EXTRA = 9;
+
+    // Форматирование цены: 43000 → '43 000'
+    const fmtPrice = (v) => {
+      const n = Number(v);
+      return isNaN(n) ? '—' : n.toLocaleString('ru-RU');
+    };
+
+    // Русское склонение
+    const plural = (n, forms) => {
+      const abs = Math.abs(n) % 100;
+      const last = abs % 10;
+      if (abs > 10 && abs < 20) return forms[2];
+      if (last > 1 && last < 5) return forms[1];
+      if (last === 1) return forms[0];
+      return forms[2];
+    };
+
+    // Расчёт по формуле
+    function calcPrice(flightPrice, hotelPrice, transferPrice, n) {
+      const rooms = Math.ceil(n / 2);
+      return {
+        n,
+        rooms,
+        flights: flightPrice * n,
+        hotel: hotelPrice * rooms,
+        transfer: transferPrice,
+        insurance: INSURANCE_PRICE * n,
+        total: flightPrice * n + hotelPrice * rooms + transferPrice + INSURANCE_PRICE * n,
+      };
+    }
+
+    // Обновляет блок расчёта в конкретном контейнере
+    function updatePriceBlock(block, flightPrice, hotelPrice, transferPrice, n) {
+      if (!block || !flightPrice) return;
+      const r = calcPrice(flightPrice, hotelPrice, transferPrice, n);
+      const set = (key, val) => {
+        const el = block.querySelector('[data-price="' + key + '"]');
+        if (el) el.textContent = val;
+      };
+      set('count', r.n);
+      set('count2', r.n);
+      set('count-word', plural(r.n, ['чел.', 'чел.', 'чел.']));
+      set('rooms', r.rooms);
+      set('rooms-word', plural(r.rooms, ['номер', 'номера', 'номеров']));
+      set('flights', fmtPrice(r.flights) + ' ₽');
+      set('hotel', fmtPrice(r.hotel) + ' ₽');
+      set('transfer', fmtPrice(r.transfer) + ' ₽');
+      set('insurance', fmtPrice(r.insurance) + ' ₽');
+      set('total', fmtPrice(r.total) + ' ₽');
+    }
+
+    // Создаёт HTML карточки дополнительного туриста
+    function buildExtraTouristHTML(idx) {
+      return '<div class="extra-tourist-card" data-extra-idx="' + idx + '" style="border:1px solid var(--clr-border);border-radius:8px;padding:16px;margin:12px 0;position:relative;">'
+        + '<button type="button" class="btn btn--sm btn--danger extra-tourist-remove" data-idx="' + idx + '" '
+        + 'style="position:absolute;top:8px;right:8px;" aria-label="Удалить">×</button>'
+        + '<h4 style="margin:0 0 12px;">Турист №' + (idx + 2) + ' (Дополнительный)</h4>'
+        + '<div class="form__group"><label class="form__label">ФИО <span style="color:var(--clr-danger);">*</span></label>'
+        + '<input class="form__input" type="text" name="extra_full_name" maxlength="150" required placeholder="Иванов Иван Иванович"></div>'
+        + '<div class="form__group"><label class="form__label">Дата рождения <span style="color:var(--clr-danger);">*</span></label>'
+        + '<input class="form__input" type="date" name="extra_birth_date" required></div>'
+        + '<div class="form__group"><label class="form__label">Серия и номер паспорта <span style="color:var(--clr-danger);">*</span></label>'
+        + '<input class="form__input" type="text" name="extra_passport_series_number" maxlength="10" pattern="[0-9]{10}" required placeholder="4510123456"></div>'
+        + '<div class="form__group"><label class="form__label">Срок действия паспорта <span style="color:var(--clr-danger);">*</span></label>'
+        + '<input class="form__input" type="date" name="extra_passport_expires_at" required></div>'
+        + '<div class="form__group"><label class="form__label">Скан паспорта</label>'
+        + '<input class="form__input" type="file" name="extra_passport_scan_' + idx + '" accept="image/jpeg,image/png,image/webp">'
+        + '<span class="form__hint">JPG, PNG или WEBP, до 5 МБ.</span>'
+        + '<div class="file-preview" data-preview-extra="' + idx + '" style="margin-top:8px;"></div></div>'
+        + '</div>';
+    }
+
+    // Обновляет контейнер доп. туристов
+    function syncExtraTourists(containerId, count) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+
+      const currentCards = container.querySelectorAll('.extra-tourist-card');
+      const currentCount = currentCards.length;
+      const needed = Math.min(count - 1, MAX_EXTRA);
+
+      // Добавляем недостающие
+      for (let i = currentCount; i < needed; i++) {
+        container.insertAdjacentHTML('beforeend', buildExtraTouristHTML(i));
+      }
+      // Удаляем лишние (с конца)
+      for (let i = currentCount - 1; i >= needed; i--) {
+        if (currentCards[i]) currentCards[i].remove();
+      }
+
+      // Переиндексируем поля extra_passport_scan_N
+      const cards = container.querySelectorAll('.extra-tourist-card');
+      cards.forEach(function (card, idx) {
+        card.setAttribute('data-extra-idx', idx);
+        const fileInput = card.querySelector('input[type="file"]');
+        if (fileInput) fileInput.name = 'extra_passport_scan_' + idx;
+        const removeBtn = card.querySelector('.extra-tourist-remove');
+        if (removeBtn) removeBtn.setAttribute('data-idx', idx);
+        const preview = card.querySelector('[data-preview-extra]');
+        if (preview) preview.setAttribute('data-preview-extra', idx);
+        const heading = card.querySelector('h4');
+        if (heading) heading.textContent = 'Турист №' + (idx + 2) + ' (Дополнительный)';
+      });
+    }
+
+    // Обработка кликов по кнопкам удаления доп. туриста (делегирование)
+    document.addEventListener('click', function (e) {
+      const removeBtn = e.target.closest('.extra-tourist-remove');
+      if (removeBtn) {
+        const card = removeBtn.closest('.extra-tourist-card');
+        if (!card) return;
+        card.remove();
+        const container = card.parentElement;
+        const remaining = container.querySelectorAll('.extra-tourist-card').length;
+        const form = container.closest('form');
+        const countInput = form ? form.querySelector('[name="tourists_count"]') : null;
+        if (countInput) {
+          countInput.value = remaining + 1;
+          countInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        syncExtraTourists(container.id, remaining + 1);
+      }
+    });
+
+    // Обработка превью файлов для доп. туристов (делегирование)
+    document.addEventListener('change', function (e) {
+      if (e.target.matches('.extra-tourist-card input[type="file"]')) {
+        const input = e.target;
+        const preview = input.closest('.form__group').querySelector('[data-preview-extra]');
+        if (!preview) return;
+        preview.innerHTML = '';
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const ALLOWED = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!ALLOWED.includes(file.type)) {
+          preview.innerHTML = '<span class="file-preview__error">Недопустимый формат.</span>';
+          input.value = '';
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          preview.innerHTML = '<span class="file-preview__error">Файл больше 5 МБ.</span>';
+          input.value = '';
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          const img = document.createElement('img');
+          img.src = ev.target.result;
+          img.className = 'file-preview__thumb';
+          img.alt = file.name;
+          const info = document.createElement('span');
+          info.className = 'file-preview__info';
+          info.textContent = file.name + ' (' + (file.size / 1024).toFixed(0) + ' КБ)';
+          preview.appendChild(img);
+          preview.appendChild(info);
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+
+    // Инициализация для каждой формы с tourists_count
+    document.querySelectorAll('[name="tourists_count"]').forEach(function (countInput) {
+      const form = countInput.closest('form');
+      if (!form) return;
+
+      const containerId = countInput.id === 'bp-tourists-count' ? 'bp-extra-tourists-container' : 'extra-tourists-container';
+      const blockId = countInput.id === 'bp-tourists-count' ? 'bp-group-price-block' : 'group-price-block';
+      const priceBlock = document.getElementById(blockId);
+
+      function getPrices() {
+        if (priceBlock) {
+          const fp = Number(priceBlock.getAttribute('data-flight-price'));
+          const hp = Number(priceBlock.getAttribute('data-hotel-price'));
+          const tp = Number(priceBlock.getAttribute('data-transfer-price'));
+          if (fp && hp != null && tp != null) return { fp, hp, tp };
+        }
+        const fp = Number(countInput.getAttribute('data-flight-price'));
+        const hp = Number(countInput.getAttribute('data-hotel-price'));
+        const tp = Number(countInput.getAttribute('data-transfer-price'));
+        return { fp, hp, tp };
+      }
+
+      function onChange() {
+        let n = parseInt(countInput.value, 10) || 1;
+        n = Math.max(1, Math.min(10, n));
+        countInput.value = n;
+
+        syncExtraTourists(containerId, n);
+
+        const prices = getPrices();
+        if (priceBlock && prices.fp) {
+          updatePriceBlock(priceBlock, prices.fp, prices.hp, prices.tp, n);
+        }
+      }
+
+      countInput.addEventListener('input', onChange);
+
+      // Кнопки +/-
+      form.querySelectorAll('.tourists-dec').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          let n = parseInt(countInput.value, 10) || 1;
+          countInput.value = Math.max(1, n - 1);
+          onChange();
+        });
+      });
+      form.querySelectorAll('.tourists-inc').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          let n = parseInt(countInput.value, 10) || 1;
+          countInput.value = Math.min(10, n + 1);
+          onChange();
+        });
+      });
+
+      // Первичная инициализация
+      onChange();
+    });
+
+    // Интеграция с кнопкой «Оформить клиента» в manager.ejs
+    document.querySelectorAll('[data-book-client]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const bpBlock = document.getElementById('bp-group-price-block');
+        if (bpBlock) {
+          bpBlock.setAttribute('data-flight-price', btn.getAttribute('data-flight-price') || '');
+          bpBlock.setAttribute('data-hotel-price', btn.getAttribute('data-hotel-price') || '');
+          bpBlock.setAttribute('data-transfer-price', btn.getAttribute('data-transfer-price') || '');
+          const bpInput = document.getElementById('bp-tourists-count');
+          if (bpInput) bpInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      });
+    });
+  })();
 });

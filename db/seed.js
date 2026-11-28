@@ -195,11 +195,12 @@ async function seed() {
 
   // ─── Шаг 4. Четырнадцать тестовых туров ───────────────────────────────────
   // Набор полей повторяет таблицу tours из db/init.js (детализированная схема).
-  // total_price = flight_price + hotel_price + transfer_price.
+  // total_price = flight_price + hotel_price + transfer_price + 5000 (медстраховка).
   // Разные страны, бюджеты (25 000 — 250 000 ₽), звёздность 2–5*, все типы
   // питания (RO/BB/HB/AI), все классы перелёта и оба типа трансфера — чтобы
   // была возможность проверить каждый фильтр каталога и кнопку «Показать ещё».
   // departure_at / arrival_at — будущие даты, чтобы туры были видны в поиске.
+  const TOURS_INSURANCE = 5000;
   const tours = [
     {
       title: 'Солнечный Сочи: всё включено',
@@ -224,7 +225,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'private',
       transfer_price: 2500,
-      total_price: 8500 + 32000 + 2500,
+      total_price: 8500 + 32000 + 2500 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -250,7 +251,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'bus',
       transfer_price: 3000,
-      total_price: 15000 + 28000 + 3000,
+      total_price: 15000 + 28000 + 3000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -276,7 +277,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'private',
       transfer_price: 4000,
-      total_price: 18000 + 22000 + 4000,
+      total_price: 18000 + 22000 + 4000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -302,7 +303,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'private',
       transfer_price: 5000,
-      total_price: 12000 + 65000 + 5000,
+      total_price: 12000 + 65000 + 5000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -328,7 +329,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'bus',
       transfer_price: 2000,
-      total_price: 5500 + 24000 + 2000,
+      total_price: 5500 + 24000 + 2000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -354,7 +355,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'private',
       transfer_price: 8000,
-      total_price: 45000 + 95000 + 8000,
+      total_price: 45000 + 95000 + 8000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -380,7 +381,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'bus',
       transfer_price: 3000,
-      total_price: 28000 + 34000 + 3000,
+      total_price: 28000 + 34000 + 3000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -406,7 +407,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'private',
       transfer_price: 6000,
-      total_price: 52000 + 78000 + 6000,
+      total_price: 52000 + 78000 + 6000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -432,7 +433,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'private',
       transfer_price: 15000,
-      total_price: 70000 + 165000 + 15000,
+      total_price: 70000 + 165000 + 15000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -458,7 +459,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'bus',
       transfer_price: 1500,
-      total_price: 9000 + 16000 + 1500,
+      total_price: 9000 + 16000 + 1500 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -484,7 +485,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'private',
       transfer_price: 2000,
-      total_price: 14000 + 13000 + 2000,
+      total_price: 14000 + 13000 + 2000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -510,7 +511,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'bus',
       transfer_price: 3000,
-      total_price: 7000 + 17000 + 3000,
+      total_price: 7000 + 17000 + 3000 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -536,7 +537,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'bus',
       transfer_price: 1500,
-      total_price: 6500 + 17000 + 1500,
+      total_price: 6500 + 17000 + 1500 + TOURS_INSURANCE,
       is_active: true,
     },
     {
@@ -562,7 +563,7 @@ async function seed() {
       // Трансфер
       transfer_type: 'private',
       transfer_price: 5000,
-      total_price: 16000 + 27000 + 5000,
+      total_price: 16000 + 27000 + 5000 + TOURS_INSURANCE,
       is_active: true,
     },
   ];
@@ -593,6 +594,23 @@ async function seed() {
       t.total_price, t.is_active,
     ]);
     console.log(`✅ Создан тур: ${t.title} (${t.total_price.toLocaleString('ru-RU')} ₽)`);
+  }
+
+  // ─── Шаг 4.1. Пересчёт total_price существующих туров (добавляем страховку) ───
+  // При повторном запуске seed обновляем total_price = flight + hotel + transfer + 5000
+  // для всех туров в базе, чтобы логика цен была единой.
+  if (hasTours) {
+    const { rowCount: updatedTours } = await pool.query(
+      `UPDATE tours
+          SET total_price = flight_price + hotel_price + transfer_price + $1
+        WHERE total_price <> flight_price + hotel_price + transfer_price + $1`,
+      [TOURS_INSURANCE]
+    );
+    if (updatedTours > 0) {
+      console.log(`✅ Обновлён total_price (добавлена страховка 5 000 ₽) у ${updatedTours} туров.`);
+    } else {
+      console.log('ℹ️  total_price всех туров уже включает страховку — обновление не требуется.');
+    }
   }
 
   // ─── Шаг 5. Восемнадцать тестовых заявок ──────────────────────────────────

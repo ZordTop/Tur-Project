@@ -14,7 +14,8 @@ const csrf = require('./middlewares/csrf');
 const flash = require('./middlewares/flash');
 const pool = require('./db/pool');
 const { parseFilters, buildConditions } = require('./utils/tourFilters');
-const { validateBookingData, validateEmail } = require('./utils/validators');
+const { validateBookingData, validateEmail, validatePassport, validateBirthDate, validatePassportExpiry } = require('./utils/validators');
+const { calculateBookingPrice } = require('./utils/priceCalculator');
 const { uploadBookingDocs, removeUploadedFiles, getUploadedFileName } = require('./middlewares/upload');
 
 const app = express();
@@ -112,7 +113,8 @@ app.get('/manager', requireAuth, requireRole('admin', 'manager'), async (req, re
         values
       ),
       pool.query(
-        `SELECT b.*, t.title AS tour_title
+        `SELECT b.*, t.title AS tour_title,
+                COALESCE(b.final_total_price, t.total_price) AS total_price
          FROM bookings b
          LEFT JOIN tours t ON t.id = b.tour_id
          WHERE b.manager_id = $1
@@ -160,6 +162,60 @@ app.post('/manager/book', requireAuth, requireRole('admin', 'manager'), uploadBo
       return res.redirect('/manager');
     }
 
+    // ── Количество туристов ──
+    const touristsCount = Math.max(1, Math.min(10, parseInt(req.body.tourists_count, 10) || 1));
+
+    // ── Валидация дополнительных туристов ──
+    let extraTourists = [];
+    if (touristsCount > 1) {
+      const extraNames = [].concat(req.body.extra_full_name || []);
+      const extraBirthDates = [].concat(req.body.extra_birth_date || []);
+      const extraPassports = [].concat(req.body.extra_passport_series_number || []);
+      const extraExpiries = [].concat(req.body.extra_passport_expires_at || []);
+
+      if (extraNames.length !== touristsCount - 1) {
+        removeUploadedFiles(req);
+        req.flash('error', `Количество дополнительных туристов (${extraNames.length}) не совпадает с выбранным числом (${touristsCount - 1}).`);
+        return res.redirect('/manager');
+      }
+
+      for (let i = 0; i < extraNames.length; i++) {
+        const fullName = String(extraNames[i] || '').trim().slice(0, 150);
+        if (!fullName) {
+          removeUploadedFiles(req);
+          req.flash('error', `Заполните ФИО дополнительного туриста №${i + 2}.`);
+          return res.redirect('/manager');
+        }
+        const birthDate = validateBirthDate(String(extraBirthDates[i] || '').trim());
+        if (!birthDate) {
+          removeUploadedFiles(req);
+          req.flash('error', `Дополнительный турист №${i + 2}: укажите корректную дату рождения.`);
+          return res.redirect('/manager');
+        }
+        const passport = validatePassport(String(extraPassports[i] || ''));
+        if (!passport) {
+          removeUploadedFiles(req);
+          req.flash('error', `Дополнительный турист №${i + 2}: серия и номер паспорта — ровно 10 цифр.`);
+          return res.redirect('/manager');
+        }
+        const expiry = validatePassportExpiry(String(extraExpiries[i] || '').trim());
+        if (!expiry) {
+          removeUploadedFiles(req);
+          req.flash('error', `Дополнительный турист №${i + 2}: укажите корректный срок действия паспорта.`);
+          return res.redirect('/manager');
+        }
+
+        const scanFile = getUploadedFileName(req, `extra_passport_scan_${i}`);
+        extraTourists.push({
+          full_name: fullName,
+          birth_date: birthDate,
+          passport_series_number: passport,
+          passport_expires_at: expiry,
+          passport_scan: scanFile,
+        });
+      }
+    }
+
     // Сохраняем имена загруженных файлов (или null).
     const client_photo = getUploadedFileName(req, 'client_photo');
     const passport_scan = getUploadedFileName(req, 'passport_scan');
@@ -167,14 +223,12 @@ app.post('/manager/book', requireAuth, requireRole('admin', 'manager'), uploadBo
     const v = validation.values;
 
     // ── Транзакция: аккаунт клиента + заявка одним атомарным блоком ──
-    // Либо создаются оба записи, либо ни одной — при любой ошибке ROLLBACK
-    // откатывает и INSERT в users, и INSERT в bookings.
     client = await pool.connect();
     await client.query('BEGIN');
 
     // Проверяем тур внутри транзакции (снимок актуален на момент записи).
     const tourResult = await client.query(
-      'SELECT id, title FROM tours WHERE id = $1',
+      'SELECT * FROM tours WHERE id = $1',
       [tourId]
     );
     if (!tourResult.rows[0]) {
@@ -185,7 +239,11 @@ app.post('/manager/book', requireAuth, requireRole('admin', 'manager'), uploadBo
       req.flash('error', 'Выбранный тур не найден.');
       return res.redirect('/manager');
     }
-    const tourTitle = tourResult.rows[0].title;
+    const tour = tourResult.rows[0];
+    const tourTitle = tour.title;
+
+    // ── Расчёт итоговой цены ──
+    const price = calculateBookingPrice(tour, touristsCount);
 
     // Ищем существующий аккаунт по email.
     const existingUser = await client.query(
@@ -197,7 +255,6 @@ app.post('/manager/book', requireAuth, requireRole('admin', 'manager'), uploadBo
     let accountCreated = false;
 
     if (existingUser.rows[0]) {
-      // Аккаунт есть: заблокированного не привязываем, пароль НЕ перезаписываем.
       if (existingUser.rows[0].is_blocked === true) {
         await client.query('ROLLBACK');
         client.release();
@@ -208,7 +265,6 @@ app.post('/manager/book', requireAuth, requireRole('admin', 'manager'), uploadBo
       }
       targetUserId = existingUser.rows[0].id;
     } else {
-      // Email новый: пароль обязателен (минимум 8 символов).
       if (clientPassword.length < 8) {
         await client.query('ROLLBACK');
         client.release();
@@ -228,15 +284,29 @@ app.post('/manager/book', requireAuth, requireRole('admin', 'manager'), uploadBo
     }
 
     // Заявка: одновременно user_id (аккаунт клиента) и manager_id (кто оформил).
-    await client.query(
+    const bookingResult = await client.query(
       `INSERT INTO bookings (tour_id, user_id, manager_id, client_name, client_phone,
        birth_date, passport_series_number, passport_issued_by, passport_expires_at,
-       client_photo, passport_scan, comment, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'confirmed')`,
+       client_photo, passport_scan, comment, status, tourists_count, final_total_price)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'confirmed', $13, $14)
+       RETURNING id`,
       [tourId, targetUserId, req.user.id, v.client_name, v.client_phone, v.birth_date,
        v.passport_series_number, v.passport_issued_by, v.passport_expires_at,
-       client_photo, passport_scan, v.comment]
+       client_photo, passport_scan, v.comment, touristsCount, price.finalTotalPrice]
     );
+
+    const bookingId = bookingResult.rows[0].id;
+
+    // Вставляем дополнительных туристов
+    for (const person of extraTourists) {
+      await client.query(
+        `INSERT INTO booking_tourists (booking_id, full_name, birth_date,
+         passport_series_number, passport_expires_at, passport_scan)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [bookingId, person.full_name, person.birth_date,
+         person.passport_series_number, person.passport_expires_at, person.passport_scan]
+      );
+    }
 
     await client.query('COMMIT');
     client.release();
@@ -245,18 +315,17 @@ app.post('/manager/book', requireAuth, requireRole('admin', 'manager'), uploadBo
     // Flash с указанием email — клиент дома войдёт на /login и увидит бронь в /profile.
     if (accountCreated) {
       req.flash('success',
-        `Заявка на «${tourTitle}» оформлена. Создан аккаунт клиента ${clientEmail} — ` +
-        'он сможет войти на /login и увидеть бронь в /profile.');
+        `Заявка на «${tourTitle}» для ${touristsCount} чел. оформлена (${price.finalTotalPrice.toLocaleString('ru-RU')} ₽). ` +
+        `Создан аккаунт клиента ${clientEmail}.`);
     } else {
       req.flash('success',
-        `Заявка на «${tourTitle}» оформлена и привязана к существующему аккаунту ${clientEmail} — ` +
-        'клиент увидит бронь в /profile.');
+        `Заявка на «${tourTitle}» для ${touristsCount} чел. оформлена (${price.finalTotalPrice.toLocaleString('ru-RU')} ₽). ` +
+        `Привязана к аккаунту ${clientEmail}.`);
     }
     res.redirect('/manager');
   } catch (err) {
-    // Откатываем транзакцию, если она ещё открыта, и освобождаем соединение.
     if (client) {
-      try { await client.query('ROLLBACK'); } catch (_) { /* соединение уже могло закрыться */ }
+      try { await client.query('ROLLBACK'); } catch (_) { /* */ }
       client.release();
     }
     removeUploadedFiles(req);
@@ -271,7 +340,8 @@ app.get('/admin', requireAuth, requireRole('admin'), async (req, res, next) => {
     const [tours, bookings, users] = await Promise.all([
       pool.query('SELECT * FROM tours ORDER BY id'),
       pool.query(
-        `SELECT b.*, t.title AS tour_title
+        `SELECT b.*, t.title AS tour_title,
+                COALESCE(b.final_total_price, t.total_price) AS total_price
          FROM bookings b
          LEFT JOIN tours t ON t.id = b.tour_id
          ORDER BY b.created_at DESC`
@@ -296,16 +366,20 @@ app.get('/admin', requireAuth, requireRole('admin'), async (req, res, next) => {
 // Валидация и подготовка данных тура (общая функция для create/edit).
 // Возвращает { ok: true, data: {...} } или { ok: false, errors: [...] }.
 //
-// Даты прилёта и строка «время в пути» НЕ берутся из формы: arrival_at и
-// flight_duration вычисляются строго на сервере из departure_at +
-// flight_duration_minutes, поэтому ручной ввод противоречивого прилёта
-// исключён полностью.
+// Даты возвращения и строка «время в пути» НЕ берутся из формы: arrival_at
+// вычисляется строго на сервере как departure_at + nights суток, а
+// flight_duration — из flight_duration_hours, поэтому ручной ввод
+// противоречивого значения исключён полностью.
+// Итоговая цена всегда включает фиксированную медстраховку INSURANCE_PRICE.
 
 function validateTourData(req) {
   const errors = [];
 
+  // Фиксированная стоимость медстраховки (₽ на человека)
+  const INSURANCE_PRICE = 5000;
+
   // Обязательные текстовые поля
-  // flight_duration исключён из списка: его генерирует сервер из минут.
+  // flight_duration исключён из списка: его генерирует сервер из часов.
   const requiredText = [
     'title', 'description', 'departure_city',
     'destination_country', 'destination_city',
@@ -323,15 +397,13 @@ function validateTourData(req) {
   }
 
   // rating: null если пустое, иначе число 1.0–5.0
-  // String() обязателен: при дублирующем параметре (?rating=1&rating=2)
-  // querystring отдаёт массив, а у массива нет .trim() — было бы 500.
   let rating = null;
   if (String(req.body.rating ?? '').trim() !== '') {
     const r = Number(req.body.rating);
     if (!Number.isFinite(r) || r < 1.0 || r > 5.0) {
       errors.push('Рейтинг должен быть числом от 1.0 до 5.0.');
     } else {
-      rating = Math.round(r * 10) / 10; // округляем до 0.1
+      rating = Math.round(r * 10) / 10;
     }
   }
 
@@ -360,26 +432,36 @@ function validateTourData(req) {
     }
   }
 
-  // flight_duration_minutes: целое число минут > 0
-  let durationMinutes = null;
-  const rawMinutes = String(req.body.flight_duration_minutes ?? '').trim();
-  if (!rawMinutes) {
-    errors.push('Укажите время в пути в минутах.');
+  // flight_duration_hours: число > 0 (допускаются дробные: 3.5 часа)
+  let durationHours = null;
+  const rawHours = String(req.body.flight_duration_hours ?? '').trim();
+  if (!rawHours) {
+    errors.push('Укажите время полёта в часах.');
   } else {
-    const m = Number(rawMinutes);
-    if (!Number.isInteger(m) || m <= 0) {
-      errors.push('Время в пути — целое число минут больше 0.');
+    const h = Number(rawHours);
+    if (!Number.isFinite(h) || h <= 0) {
+      errors.push('Время полёта — число больше 0 (в часах).');
     } else {
-      durationMinutes = m;
+      durationHours = h;
     }
   }
 
-  // arrival_at и flight_duration — только серверный расчёт.
+  // arrival_at — серверный расчёт: departure_at + nights суток.
+  // Время полёта на дату возврата НЕ влияет!
   let arrivalAt = null;
   let flightDuration = null;
-  if (departureAt && durationMinutes != null) {
-    arrivalAt = new Date(departureAt.getTime() + durationMinutes * 60 * 1000);
-    flightDuration = `${Math.floor(durationMinutes / 60)}ч ${durationMinutes % 60}мин`;
+  if (departureAt && Number.isInteger(nights) && nights >= 1) {
+    arrivalAt = new Date(departureAt.getTime() + nights * 24 * 60 * 60 * 1000);
+  }
+  // Читаемая строка времени в пути из часов
+  if (durationHours != null) {
+    const wholeHours = Math.floor(durationHours);
+    const restMinutes = Math.round((durationHours - wholeHours) * 60);
+    if (restMinutes > 0) {
+      flightDuration = `${wholeHours}ч ${restMinutes}мин`;
+    } else {
+      flightDuration = `${wholeHours}ч`;
+    }
   }
 
   // Enum-поля — строго по списку
@@ -422,7 +504,8 @@ function validateTourData(req) {
   }
 
   // Принудительный серверный расчёт total_price (никогда не доверяем клиенту)
-  const totalPrice = flightPrice + hotelPrice + transferPrice;
+  // Включает фиксированную медстраховку INSURANCE_PRICE
+  const totalPrice = flightPrice + hotelPrice + transferPrice + INSURANCE_PRICE;
 
   return {
     ok: true,
@@ -435,8 +518,6 @@ function validateTourData(req) {
       departure_city: String(req.body.departure_city).trim(),
       destination_country: String(req.body.destination_country).trim(),
       destination_city: String(req.body.destination_city).trim(),
-      // departure_at — из формы (после проверки «не в прошлом»),
-      // arrival_at и flight_duration — только серверный расчёт из минут.
       departure_at: departureAt,
       arrival_at: arrivalAt,
       flight_duration: flightDuration,
